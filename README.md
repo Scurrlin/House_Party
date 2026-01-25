@@ -6,7 +6,7 @@ A music app that lets you create or join listening parties with your friends!
 ## Technologies Used
 * HTML/JS/CSS
 * Bootstrap
-* ReactJS
+* React.js
 * Material-UI
 * Python
 * Django
