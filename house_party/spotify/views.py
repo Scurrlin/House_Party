@@ -1,4 +1,5 @@
-from django.shortcuts import render, redirect
+import secrets
+from django.shortcuts import get_object_or_404, redirect
 from .credentials import REDIRECT_URI, CLIENT_SECRET, CLIENT_ID
 from rest_framework.views import APIView
 from requests import Request, post
@@ -12,18 +13,27 @@ class AuthURL(APIView):
     def get(self, request, fornat=None):
         scopes = 'user-read-playback-state user-modify-playback-state user-read-currently-playing'
 
+        # Spotify sends this back, which proves the sign-in was started by this browser
+        state = secrets.token_urlsafe(32)
+        self.request.session['spotify_state'] = state
+
         url = Request('GET', 'https://accounts.spotify.com/authorize', params={
             'scope': scopes,
             'response_type': 'code',
             'redirect_uri': REDIRECT_URI,
-            'client_id': CLIENT_ID
+            'client_id': CLIENT_ID,
+            'state': state
         }).prepare().url
 
         return Response({'url': url}, status=status.HTTP_200_OK)
 
 def spotify_callback(request, format=None):
     code = request.GET.get('code')
-    error = request.GET.get('error')
+    state = request.session.pop('spotify_state', None)
+
+    # wrong browser, or the user declined access
+    if not code or not state or state != request.GET.get('state'):
+        return redirect('frontend:')
 
     response = post('https://accounts.spotify.com/api/token', data={
         'grant_type': 'authorization_code',
@@ -37,7 +47,9 @@ def spotify_callback(request, format=None):
     token_type = response.get('token_type')
     refresh_token = response.get('refresh_token')
     expires_in = response.get('expires_in')
-    error = response.get('error')
+
+    if not access_token:
+        return redirect('frontend:')
 
     if not request.session.exists(request.session.session_key):
         request.session.create()
@@ -65,7 +77,7 @@ class CurrentSong(APIView):
         endpoint = "player/currently-playing"
         response = execute_spotify_api_request(host, endpoint)
 
-        if 'error' in response or 'item' not in response:
+        if 'error' in response or not response.get('item'):
             return Response({}, status=status.HTTP_204_NO_CONTENT)
 
         item = response.get('item')
@@ -110,8 +122,7 @@ class CurrentSong(APIView):
 
 class PauseSong(APIView):
     def put(self, response, format=None):
-        room_code = self.request.session.get('room_code')
-        room = Room.objects.filter(code=room_code)[0]
+        room = get_object_or_404(Room, code=self.request.session.get('room_code'))
         if self.request.session.session_key == room.host or room.guest_can_pause:
             pause_song(room.host)
             return Response({}, status=status.HTTP_204_NO_CONTENT)
@@ -121,8 +132,7 @@ class PauseSong(APIView):
 
 class PlaySong(APIView):
     def put(self, response, format=None):
-        room_code = self.request.session.get('room_code')
-        room = Room.objects.filter(code=room_code)[0]
+        room = get_object_or_404(Room, code=self.request.session.get('room_code'))
         if self.request.session.session_key == room.host or room.guest_can_pause:
             play_song(room.host)
             return Response({}, status=status.HTTP_204_NO_CONTENT)
@@ -131,17 +141,17 @@ class PlaySong(APIView):
 
 class SkipSong(APIView):
     def post(self, request, format=None):
-        room_code = self.request.session.get('room_code')
-        room = Room.objects.filter(code=room_code)[0]
+        room = get_object_or_404(Room, code=self.request.session.get('room_code'))
+        user = self.request.session.session_key
         votes = Vote.objects.filter(room=room, song_id=room.current_song)
         votes_needed = room.votes_to_skip
 
-        if self.request.session.session_key == room.host or len(votes) + 1 >= votes_needed:
+        # each person counts once, however many times they press skip
+        if user == room.host or votes.exclude(user=user).count() + 1 >= votes_needed:
             votes.delete()
             skip_song(room.host)
         else:
-            vote = Vote(user=self.request.session.session_key,
-                        room=room, song_id=room.current_song)
-            vote.save()
+            Vote.objects.update_or_create(
+                user=user, defaults={'room': room, 'song_id': room.current_song})
 
         return Response({}, status.HTTP_204_NO_CONTENT)

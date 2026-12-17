@@ -18,6 +18,4 @@ __pycache__/
 # Ignore log files
 *.log
 
-/frontend/package-lock.json
-
 /frontend/node_modules

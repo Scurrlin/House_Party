@@ -40,7 +40,7 @@ export default class MusicPlayer extends Component {
   }
 
   render() {
-    const songProgress = (this.props.time / this.props.duration) * 100;
+    const songProgress = (this.props.time / this.props.duration) * 100 || 0;
 
     return (
       <Card>

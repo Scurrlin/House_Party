@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Grid, Button, Typography, IconButton } from "@material-ui/core";
 import NavigateBeforeIcon from "@material-ui/icons/NavigateBefore";
 import NavigateNextIcon from "@material-ui/icons/NavigateNext";
@@ -19,11 +19,6 @@ export default function Info(props) {
   function createInfo() {
     return "The CREATE page lets you play DJ and host a listening party for your friends. Don't forget to send them the entry code!"
   }
-
-  useEffect(() => {
-    console.log("ran");
-    return () => console.log("cleanup");
-  });
 
   return (
     <Grid container spacing={1}>
